@@ -780,11 +780,6 @@ import { FiFilter, FiX, FiRefreshCw } from "react-icons/fi";
 import Footer from "../../components/foter/Footer";
 import RecentlyViewed from "../../components/recentlyviewed/RecentlyViewed";
 
-const Collection = () => {
-  const [products, setProducts] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [searchParams, setSearchParams] = useSearchParams();
-  const navigate = useNavigate();
 const PRODUCTS_PER_PAGE = 20;
 const MAX_VISIBLE_PAGES = 5;
 
@@ -796,14 +791,19 @@ const getProductTimestamp = ({ createdAt, _id }) => {
   return Number.isFinite(objectIdTimestamp) ? objectIdTimestamp * 1000 : 0;
 };
 
-
-  // 🔹 ফিল্টারিং স্টেট
+const Collection = () => {
+  const [products, setProducts] = useState([]);
   const [totalProductCount, setTotalProductCount] = useState(0);
-  const [selectedColors, setSelectedColors] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [pagination, setPagination] = useState({ filterKey: "", page: 1 });
   const [isCompactViewport, setIsCompactViewport] = useState(
     () => typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches
   );
+  const [searchParams, setSearchParams] = useSearchParams();
+  const navigate = useNavigate();
+
+  // 🔹 ফিল্টারিং স্টেট
+  const [selectedColors, setSelectedColors] = useState([]);
   const [selectedSizes, setSelectedSizes] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState(
     searchParams.get("category") || ""
@@ -830,11 +830,7 @@ const getProductTimestamp = ({ createdAt, _id }) => {
   const [selectedQuickSize, setSelectedQuickSize] = useState("");
   const [selectedQuickColor, setSelectedQuickColor] = useState("");
 
-  // ১. URL থেকে ক্যাটাগরি ও সাব-ক্যাটাগরি আপডেট
-  useEffect(() => {
-    const categoryFromUrl = searchParams.get("category");
-    const subCategoryFromUrl = searchParams.get("subCategory");
-    setSelectedCategory(categoryFromUrl || "");
+
   const paginationFilterKey = JSON.stringify([
     selectedColors,
     selectedSizes,
@@ -864,9 +860,23 @@ const getProductTimestamp = ({ createdAt, _id }) => {
   const goToPage = (page) => {
     setPagination({ filterKey: paginationFilterKey, page });
   };
-
+  // ১. URL থেকে ক্যাটাগরি ও সাব-ক্যাটাগরি আপডেট
+  useEffect(() => {
+    const categoryFromUrl = searchParams.get("category");
+    const subCategoryFromUrl = searchParams.get("subCategory");
+    setSelectedCategory(categoryFromUrl || "");
     setSelectedSubCategory(subCategoryFromUrl || "");
   }, [searchParams]);
+
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia("(max-width: 1023px)");
+    const handleViewportChange = (event) => {
+      setIsCompactViewport(event.matches);
+    };
+    mediaQuery.addEventListener("change", handleViewportChange);
+    return () => mediaQuery.removeEventListener("change", handleViewportChange);
+  }, []);
 
   // ২. ক্যাটাগরি লোড করা
   useEffect(() => {
@@ -890,17 +900,24 @@ const getProductTimestamp = ({ createdAt, _id }) => {
       setLoading(true);
       try {
         const url = `${import.meta.env.VITE_API_URL}/api/products`;
-
         const response = await axios.get(url, {
           params: {
             category: selectedCategory || undefined,
             subCategory: selectedSubCategory || undefined,
+            colors: selectedColors.length ? selectedColors.join(",") : undefined,
+            sizes: selectedSizes.length ? selectedSizes.join(",") : undefined,
+            maxPrice: priceRange < maxPrice ? priceRange : undefined,
+            page: isCompactViewport ? currentPage : undefined,
+            limit: isCompactViewport ? PRODUCTS_PER_PAGE : undefined,
           },
         });
 
         let data = Array.isArray(response.data?.data) ? response.data.data : [];
+        const responseCount = Number(response.data?.totalCount);
+        setTotalProductCount(
+          Number.isInteger(responseCount) ? responseCount : data.length
+        );
 
-        // সর্বোচ্চ দাম নির্ধারণ
         const highestPrice = Number(response.data?.maxPrice);
         if (highestPrice > 0 && maxPrice === 10000) {
           setMaxPrice(highestPrice);
@@ -908,37 +925,26 @@ const getProductTimestamp = ({ createdAt, _id }) => {
           setSliderValue(highestPrice);
         }
 
-            colors: selectedColors.length ? selectedColors.join(",") : undefined,
-            sizes: selectedSizes.length ? selectedSizes.join(",") : undefined,
-            maxPrice: priceRange < maxPrice ? priceRange : undefined,
-            page: isCompactViewport ? currentPage : undefined,
-            limit: isCompactViewport ? PRODUCTS_PER_PAGE : undefined,
-        // কালার ফিল্টারিং
         if (selectedColors.length > 0) {
           data = data.filter((product) =>
             product.colors?.some((color) => selectedColors.includes(color))
-        const responseCount = Number(response.data?.totalCount);
-        setTotalProductCount(
-          Number.isInteger(responseCount) ? responseCount : data.length
-        );
-
           );
         }
-
-        // সাইজ ফিল্টারিং
         if (selectedSizes.length > 0) {
           data = data.filter((product) =>
             product.sizes?.some((size) => selectedSizes.includes(size))
           );
         }
-
-        // প্রাইস ফিল্টারিং
         data = data.filter((product) => (product.price || 0) <= priceRange);
-
+        data.sort(
+          (productA, productB) =>
+            getProductTimestamp(productB) - getProductTimestamp(productA)
+        );
         setProducts(data);
       } catch (error) {
         console.error("Error loading products:", error);
         setProducts([]);
+        setTotalProductCount(0);
       } finally {
         setLoading(false);
       }
@@ -974,16 +980,10 @@ const getProductTimestamp = ({ createdAt, _id }) => {
       setSearchParams({});
     }
   };
-        data.sort(
-          (productA, productB) =>
-            getProductTimestamp(productB) - getProductTimestamp(productA)
-        );
-
 
   const handleColorToggle = (color) => {
     if (selectedColors.includes(color)) {
       setSelectedColors(selectedColors.filter((c) => c !== color));
-        setTotalProductCount(0);
     } else {
       setSelectedColors([...selectedColors, color]);
     }
@@ -1372,6 +1372,47 @@ const getProductTimestamp = ({ createdAt, _id }) => {
                 })}
               </div>
             )}
+            {isCompactViewport && !loading && totalProductCount > 0 && (
+              <div className="mt-10 flex flex-col items-center gap-4">
+                <p className="text-xs uppercase tracking-wider text-gray-500">
+                  Showing {(currentPage - 1) * PRODUCTS_PER_PAGE + 1}-
+                  {Math.min(currentPage * PRODUCTS_PER_PAGE, totalProductCount)} of {" "}
+                  {totalProductCount} products
+                </p>
+                <nav
+                  aria-label="Product pagination"
+                  className="flex flex-wrap items-center justify-center gap-2"
+                >
+                  {currentPage > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => goToPage(currentPage - 1)}
+                      className="rounded border border-black bg-black px-3 py-2 text-xs font-semibold uppercase tracking-wide text-white hover:bg-neutral-800"
+                    >
+                      Previous
+                    </button>
+                  )}
+                  {visiblePages.map((page) => (
+                    <button key={page} type="button" onClick={() => goToPage(page)} aria-current={currentPage === page ? "page" : undefined} className={`min-w-10 rounded border px-3 py-2 text-sm font-semibold ${
+                        currentPage === page
+                          ? "border-black bg-black text-white"
+                          : "border-black text-black hover:bg-neutral-100"
+                      }`}>
+                      {page}
+                    </button>
+                  ))}
+                  {currentPage < totalPages && (
+                    <button
+                      type="button"
+                      onClick={() => goToPage(currentPage + 1)}
+                      className="rounded border border-black bg-black px-3 py-2 text-xs font-semibold uppercase tracking-wide text-white hover:bg-neutral-800"
+                    >
+                      Next
+                    </button>
+                  )}
+                </nav>
+              </div>
+            )}
           </div>
         </div>
         <CartSidebar />
@@ -1388,53 +1429,6 @@ const getProductTimestamp = ({ createdAt, _id }) => {
 const FilterContent = ({
   selectedColors,
   selectedSizes,
-            {isCompactViewport && !loading && totalProductCount > 0 && (
-              <div className="mt-10 flex flex-col items-center gap-4">
-                <p className="text-xs uppercase tracking-wider text-gray-500">
-                  Showing {(currentPage - 1) * PRODUCTS_PER_PAGE + 1}–
-                  {Math.min(currentPage * PRODUCTS_PER_PAGE, totalProductCount)} of{" "}
-                  {totalProductCount} products
-                </p>
-                <nav
-                  aria-label="Product pagination"
-                  className="flex flex-wrap items-center justify-center gap-2"
-                >
-                  {currentPage > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => goToPage(currentPage - 1)}
-                      className="rounded border border-black bg-black px-3 py-2 text-xs font-semibold uppercase tracking-wide text-white transition-colors hover:bg-neutral-800"
-                    >
-                      Previous
-                    </button>
-                  )}
-                  {visiblePages.map((page) => (
-                    <button
-                      key={page}
-                      type="button"
-                      onClick={() => goToPage(page)}
-                      aria-current={currentPage === page ? "page" : undefined}
-                      className={`min-w-10 rounded border px-3 py-2 text-sm font-semibold transition-colors ${
-                        currentPage === page
-                          ? "border-black bg-black text-white"
-                          : "border-black text-black hover:bg-neutral-100"
-                      }`}
-                    >
-                      {page}
-                    </button>
-                  ))}
-                  {currentPage < totalPages && (
-                    <button
-                      type="button"
-                      onClick={() => goToPage(currentPage + 1)}
-                      className="rounded border border-black bg-black px-3 py-2 text-xs font-semibold uppercase tracking-wide text-white transition-colors hover:bg-neutral-800"
-                    >
-                      Next
-                    </button>
-                  )}
-                </nav>
-              </div>
-            )}
   selectedCategory,
   selectedSubCategory,
   handleClearAll,
