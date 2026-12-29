@@ -30,7 +30,7 @@ const MdCollection = () => {
       id: 3,
       name: "Kids Collection",
       img: categoryImg3,
-      link: `/collection?category=${encodeURIComponent("Kids Collection")}`
+      link: `/collection?category=${encodeURIComponent("Kids Collections")}`
     },
     {
       id: 4,

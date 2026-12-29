@@ -785,9 +785,25 @@ const Collection = () => {
   const [loading, setLoading] = useState(true);
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+const PRODUCTS_PER_PAGE = 20;
+const MAX_VISIBLE_PAGES = 5;
+
+const getProductTimestamp = ({ createdAt, _id }) => {
+  const createdAtTimestamp = Date.parse(createdAt);
+  if (Number.isFinite(createdAtTimestamp)) return createdAtTimestamp;
+
+  const objectIdTimestamp = Number.parseInt(_id?.slice(0, 8), 16);
+  return Number.isFinite(objectIdTimestamp) ? objectIdTimestamp * 1000 : 0;
+};
+
 
   // 🔹 ফিল্টারিং স্টেট
+  const [totalProductCount, setTotalProductCount] = useState(0);
   const [selectedColors, setSelectedColors] = useState([]);
+  const [pagination, setPagination] = useState({ filterKey: "", page: 1 });
+  const [isCompactViewport, setIsCompactViewport] = useState(
+    () => typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches
+  );
   const [selectedSizes, setSelectedSizes] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState(
     searchParams.get("category") || ""
@@ -819,6 +835,36 @@ const Collection = () => {
     const categoryFromUrl = searchParams.get("category");
     const subCategoryFromUrl = searchParams.get("subCategory");
     setSelectedCategory(categoryFromUrl || "");
+  const paginationFilterKey = JSON.stringify([
+    selectedColors,
+    selectedSizes,
+    selectedCategory,
+    selectedSubCategory,
+    priceRange,
+    isCompactViewport,
+  ]);
+  const requestedPage =
+    pagination.filterKey === paginationFilterKey ? pagination.page : 1;
+  const totalPages = Math.ceil(totalProductCount / PRODUCTS_PER_PAGE);
+  const currentPage = isCompactViewport
+    ? Math.min(requestedPage, Math.max(totalPages, 1))
+    : 1;
+  const pageWindowStart = Math.max(
+    1,
+    Math.min(
+      currentPage - Math.floor(MAX_VISIBLE_PAGES / 2),
+      totalPages - MAX_VISIBLE_PAGES + 1
+    )
+  );
+  const visiblePages = Array.from(
+    { length: Math.min(MAX_VISIBLE_PAGES, totalPages) },
+    (_, index) => pageWindowStart + index
+  );
+  const pageProducts = products;
+  const goToPage = (page) => {
+    setPagination({ filterKey: paginationFilterKey, page });
+  };
+
     setSelectedSubCategory(subCategoryFromUrl || "");
   }, [searchParams]);
 
@@ -855,19 +901,27 @@ const Collection = () => {
         let data = Array.isArray(response.data?.data) ? response.data.data : [];
 
         // সর্বোচ্চ দাম নির্ধারণ
-        if (data.length > 0) {
-          const highestPrice = Math.max(...data.map((p) => p.price || 0));
-          if (highestPrice > 0 && maxPrice === 10000) {
-            setMaxPrice(highestPrice);
-            setPriceRange(highestPrice);
-            setSliderValue(highestPrice);
-          }
+        const highestPrice = Number(response.data?.maxPrice);
+        if (highestPrice > 0 && maxPrice === 10000) {
+          setMaxPrice(highestPrice);
+          setPriceRange(highestPrice);
+          setSliderValue(highestPrice);
         }
 
+            colors: selectedColors.length ? selectedColors.join(",") : undefined,
+            sizes: selectedSizes.length ? selectedSizes.join(",") : undefined,
+            maxPrice: priceRange < maxPrice ? priceRange : undefined,
+            page: isCompactViewport ? currentPage : undefined,
+            limit: isCompactViewport ? PRODUCTS_PER_PAGE : undefined,
         // কালার ফিল্টারিং
         if (selectedColors.length > 0) {
           data = data.filter((product) =>
             product.colors?.some((color) => selectedColors.includes(color))
+        const responseCount = Number(response.data?.totalCount);
+        setTotalProductCount(
+          Number.isInteger(responseCount) ? responseCount : data.length
+        );
+
           );
         }
 
@@ -891,7 +945,16 @@ const Collection = () => {
     };
 
     fetchProducts();
-  }, [selectedColors, selectedSizes, selectedCategory, selectedSubCategory, priceRange]);
+  }, [
+    selectedColors,
+    selectedSizes,
+    selectedCategory,
+    selectedSubCategory,
+    priceRange,
+    maxPrice,
+    currentPage,
+    isCompactViewport,
+  ]);
 
   // 🛒 আপডেট করা handleAddToCart ফাংশন (যা কখনো অনাকাঙ্ক্ষিত Alert দিবে না)
   const handleAddToCart = (product) => {
@@ -911,10 +974,16 @@ const Collection = () => {
       setSearchParams({});
     }
   };
+        data.sort(
+          (productA, productB) =>
+            getProductTimestamp(productB) - getProductTimestamp(productA)
+        );
+
 
   const handleColorToggle = (color) => {
     if (selectedColors.includes(color)) {
       setSelectedColors(selectedColors.filter((c) => c !== color));
+        setTotalProductCount(0);
     } else {
       setSelectedColors([...selectedColors, color]);
     }
@@ -1123,7 +1192,7 @@ const Collection = () => {
               </div>
             ) : (
               <div className="grid grid-cols-2 md:grid-cols-3 gap-x-5 gap-y-10">
-                {products?.map((product) => {
+                {pageProducts.map((product) => {
                   const isQuickAddOpen = activeQuickAddId === product._id;
 
                   return (
@@ -1319,6 +1388,53 @@ const Collection = () => {
 const FilterContent = ({
   selectedColors,
   selectedSizes,
+            {isCompactViewport && !loading && totalProductCount > 0 && (
+              <div className="mt-10 flex flex-col items-center gap-4">
+                <p className="text-xs uppercase tracking-wider text-gray-500">
+                  Showing {(currentPage - 1) * PRODUCTS_PER_PAGE + 1}–
+                  {Math.min(currentPage * PRODUCTS_PER_PAGE, totalProductCount)} of{" "}
+                  {totalProductCount} products
+                </p>
+                <nav
+                  aria-label="Product pagination"
+                  className="flex flex-wrap items-center justify-center gap-2"
+                >
+                  {currentPage > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => goToPage(currentPage - 1)}
+                      className="rounded border border-black bg-black px-3 py-2 text-xs font-semibold uppercase tracking-wide text-white transition-colors hover:bg-neutral-800"
+                    >
+                      Previous
+                    </button>
+                  )}
+                  {visiblePages.map((page) => (
+                    <button
+                      key={page}
+                      type="button"
+                      onClick={() => goToPage(page)}
+                      aria-current={currentPage === page ? "page" : undefined}
+                      className={`min-w-10 rounded border px-3 py-2 text-sm font-semibold transition-colors ${
+                        currentPage === page
+                          ? "border-black bg-black text-white"
+                          : "border-black text-black hover:bg-neutral-100"
+                      }`}
+                    >
+                      {page}
+                    </button>
+                  ))}
+                  {currentPage < totalPages && (
+                    <button
+                      type="button"
+                      onClick={() => goToPage(currentPage + 1)}
+                      className="rounded border border-black bg-black px-3 py-2 text-xs font-semibold uppercase tracking-wide text-white transition-colors hover:bg-neutral-800"
+                    >
+                      Next
+                    </button>
+                  )}
+                </nav>
+              </div>
+            )}
   selectedCategory,
   selectedSubCategory,
   handleClearAll,

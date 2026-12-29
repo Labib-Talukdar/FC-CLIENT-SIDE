@@ -397,7 +397,7 @@ const Navbar = () => {
                 <img 
                   src={logo}
                   alt="Logo" 
-                  className='w-28 h-24 md:w-52 md:h-48 bg-white bg-blend-normal mx-auto p-2 md:p-4 object-contain'
+                  className='w-24 h-16 md:w-52 md:h-48 bg-white bg-blend-normal mx-auto p-1 md:p-4 object-contain'
                 />
               </div>
             </div>
